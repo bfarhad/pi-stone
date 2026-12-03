@@ -1,0 +1,15 @@
+#!/bin/sh
+# PROVIDE: pi_stone_agent
+# REQUIRE: NETWORKING
+# KEYWORD: shutdown
+. /etc/rc.subr
+name=pi_stone_agent
+rcvar=pi_stone_agent_enable
+load_rc_config $name
+: "${pi_stone_agent_enable:=NO}"
+# rc runs services with /sbin:/bin:/usr/sbin:/usr/bin; recipes need bash and other tools from packages
+: "${pi_stone_agent_env:=PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin}"
+pidfile=/var/run/${name}.pid
+command=/usr/sbin/daemon
+command_args="-f -R 5 -P ${pidfile} -o /var/log/pi-stone-agent.log '/usr/local/bin/pi-stone-agent' 'run' '--config' '/etc/pi-stone/pi-stone-agent.yaml'"
+run_rc_command "$1"

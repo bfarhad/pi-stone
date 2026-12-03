@@ -1,0 +1,10 @@
+*
+!go.mod
+!go.sum
+!VERSION
+!version.go
+!cmd
+!pi/extension
+!internal
+**/*_test.go
+**/testdata

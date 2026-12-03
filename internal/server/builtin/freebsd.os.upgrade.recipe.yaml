@@ -1,0 +1,52 @@
+# Built into pi-stone. Installs the pending package updates and the base system patches. It has no schedule: run it
+# by hand, or make a schedule for it on the Jobs page.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: freebsd.os.upgrade
+spec:
+  kind: os.upgrade
+  risk: write
+  idempotent: true
+  rollback: { none: "upgrades are not undone; restore a boot environment or snapshot if an update breaks the host" }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Install the latest patch level of this FreeBSD release (freebsd-update fetch install) and all pending
+        package updates (pkg upgrade). It stays on this release: a release upgrade (freebsd-update -r) is not
+        part of it. A new kernel needs a reboot; the job says so. The check phase and dry runs only list what
+        would change. After a real run the agent updates itself to this server's build and restarts.
+    - id: check-freebsd
+      type: code
+      runtime: bash
+      os: freebsd
+      phase: check
+      source: |
+        set -eu
+        pkg upgrade -n || true
+        echo "base system: $(freebsd-version -u), kernel $(freebsd-version -k)"
+    - id: apply-freebsd
+      type: code
+      runtime: bash
+      os: freebsd
+      phase: apply
+      source: |
+        set -eu
+        : "${PARAMETER_DRY_RUN:=False}"
+        if [ "$PARAMETER_DRY_RUN" = "True" ]; then pkg upgrade -n || true; echo "dry run: would run freebsd-update fetch install"; exit 0; fi
+        PAGER=cat freebsd-update --not-running-from-cron fetch
+        PAGER=cat freebsd-update --not-running-from-cron install || [ $? -eq 2 ] # 2: no updates to install
+        pkg upgrade -y
+        echo "base system now: $(freebsd-version -u), kernel $(freebsd-version -k)"
+        if [ "$(freebsd-version -k)" != "$(uname -r)" ]; then echo "reboot required: kernel $(freebsd-version -k) is installed, $(uname -r) runs"; fi
+    - id: agent-update
+      type: code
+      runtime: bash
+      os: freebsd
+      phase: apply
+      source: |
+        set -eu
+        if [ "${PARAMETER_DRY_RUN:-False}" = "True" ]; then echo "dry run: after a real run the agent updates to the server's build"; exit 0; fi
+        : > "$PISTONE_AGENT_UPDATE_FILE"
+        echo "agent update asked: it runs after this job, the result is in the job message"

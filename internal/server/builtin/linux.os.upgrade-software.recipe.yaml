@@ -1,0 +1,90 @@
+# Built into pi-stone. Installs the pending package updates except the kernel and reboots nothing. It has no
+# schedule: run it by hand, or make a schedule for it on the Jobs page.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: linux.os.upgrade-software
+spec:
+  kind: os.upgrade
+  risk: write
+  idempotent: true
+  rollback: { none: "package upgrades are not undone; restore a snapshot if an update breaks the host" }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Install the pending package updates except the kernel, without a reboot. apt hosts: the packages
+        apt-get upgrade --with-new-pkgs would install, minus the linux-image, linux-headers, linux-modules and
+        kernel meta packages, through apt-get install --only-upgrade (local config files are kept; needrestart
+        only lists services, it restarts none). dnf hosts: dnf upgrade --exclude='kernel*'. A package's own
+        service may still restart when its package does. The last cell checks that only kernel updates are
+        left and shows the running kernel. linux.os.upgrade installs the kernel too. The check phase and
+        dry runs only list what would change.
+    - id: detect-state
+      type: code
+      runtime: bash
+      os: linux
+      phase: check
+      source: |
+        set -eu
+        kernel='^linux-(image|headers|modules|generic|virtual|lowlatency|kernel|signed|hwe|oem|aws|azure|gcp|kvm|oracle)'
+        echo "running kernel: $(uname -r)"
+        if command -v apt-get >/dev/null 2>&1; then
+          sim=$(LC_ALL=C apt-get -s upgrade --with-new-pkgs)
+          # "Inst NAME [OLD] (NEW ...)" upgrades an installed package; without [OLD] it is a new one (a new kernel pulls some in)
+          echo "software updates: $(printf '%s\n' "$sim" | awk '/^Inst [^ ]+ \[/{print $2}' | grep -Ev "$kernel" | tr '\n' ' ' || true)"
+          echo "kernel updates left out (with the new packages they pull in): $(printf '%s\n' "$sim" | awk '/^Inst /{print $2}' | grep -E "$kernel" | tr '\n' ' ' || true)"
+        elif command -v dnf >/dev/null 2>&1; then
+          dnf -q check-update --exclude='kernel*' || [ $? -eq 100 ]
+        else
+          echo "this host has neither apt-get nor dnf"
+          exit 1
+        fi
+    - id: apply-software
+      type: code
+      runtime: bash
+      os: linux
+      phase: apply
+      source: |
+        set -euf # -f: no glob expansion of the package list
+        : "${PARAMETER_DRY_RUN:=False}"
+        kernel='^linux-(image|headers|modules|generic|virtual|lowlatency|kernel|signed|hwe|oem|aws|azure|gcp|kvm|oracle)'
+        if command -v apt-get >/dev/null 2>&1; then
+          [ "$PARAMETER_DRY_RUN" = True ] || apt-get update -qq
+          # only upgrades of installed packages ("Inst NAME [OLD]"): new packages come with the kernel
+          pick=$(LC_ALL=C apt-get -s upgrade --with-new-pkgs | awk '/^Inst [^ ]+ \[/{print $2}' | grep -Ev "$kernel" | tr '\n' ' ' || true)
+          if [ -z "${pick// }" ]; then echo "no software updates (kernel updates are left out)"; exit 0; fi
+          echo "packages to upgrade: $pick"
+          if [ "$PARAMETER_DRY_RUN" = True ]; then exit 0; fi
+          # shellcheck disable=SC2086 # pick holds package names from apt itself
+          DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade $pick
+        elif command -v dnf >/dev/null 2>&1; then
+          if [ "$PARAMETER_DRY_RUN" = True ]; then dnf -q check-update --exclude='kernel*' || [ $? -eq 100 ]; exit 0; fi
+          dnf -y upgrade --exclude='kernel*'
+        else
+          echo "this host has neither apt-get nor dnf"
+          exit 1
+        fi
+    - id: verify-software
+      type: code
+      runtime: bash
+      os: linux
+      phase: apply
+      source: |
+        set -eu
+        if [ "${PARAMETER_DRY_RUN:-False}" = True ]; then exit 0; fi
+        kernel='^linux-(image|headers|modules|generic|virtual|lowlatency|kernel|signed|hwe|oem|aws|azure|gcp|kvm|oracle)'
+        echo "running kernel: $(uname -r) (not changed, no reboot)"
+        if command -v apt-get >/dev/null 2>&1; then
+          sim=$(LC_ALL=C apt-get -s upgrade --with-new-pkgs)
+          left=$(printf '%s\n' "$sim" | awk '/^Inst [^ ]+ \[/{print $2}' | grep -Ev "$kernel" || true)
+          echo "kernel updates left for linux.os.upgrade: $(printf '%s\n' "$sim" | awk '/^Inst /{print $2}' | grep -E "$kernel" | tr '\n' ' ' || true)"
+        else
+          # exit 100: updates pending, 0: none, anything else: dnf failed, which must not read as "none left"
+          left=$(dnf -q -C check-update --exclude='kernel*') && rc=0 || rc=$?
+          case $rc in 0) left="" ;; 100) ;; *) echo "FAIL dnf check-update exited $rc"; exit 1 ;; esac
+          echo "kernel updates left for linux.os.upgrade: $(dnf -q -C check-update 'kernel*' | awk 'NF==3{print $1}' | tr '\n' ' ' || true)"
+        fi
+        if [ -n "$left" ]; then echo "FAIL software updates still pending: $left"; exit 1; fi
+        echo "OK no software updates pending"
+        if [ -f /var/run/reboot-required ]; then echo "a reboot is pending from earlier updates: $(tr '\n' ' ' < /var/run/reboot-required.pkgs 2>/dev/null)"; fi

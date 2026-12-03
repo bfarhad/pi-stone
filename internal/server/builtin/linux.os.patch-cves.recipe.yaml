@@ -1,0 +1,66 @@
+# Built into pi-stone. Upgrades only the packages that fix CVEs; Patching fills PACKAGES from its last CVE lookup.
+# It has no schedule.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: linux.os.patch-cves
+spec:
+  kind: os.patch-cves
+  risk: write
+  idempotent: true
+  rollback: { none: "package upgrades are not undone; restore a snapshot if an update breaks the host" }
+  params:
+    PACKAGES: { type: string, default: "" }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Upgrade only the packages named in PACKAGES, the ones with a CVE that the pending update fixes.
+        PACKAGES is a space-separated list of `name=fixed-version` (Patching fills it per host or for a
+        CVE) or plain `name`. On each host a package is skipped when it is not installed or, with a
+        version, when the installed version is already at least the fixed one, so one job can cover hosts
+        with different needs. apt hosts: apt-get install --only-upgrade (local config files are kept);
+        dnf hosts: dnf upgrade of the names (the version is not compared there). Other pending updates
+        stay; linux.os.upgrade installs all of them. The check phase runs it as a dry run: it only lists what would change.
+    - id: patch-linux
+      type: code
+      runtime: bash
+      os: linux
+      phase: apply
+      source: |
+        set -euf # -f: no glob expansion of PACKAGES
+        : "${PARAMETER_DRY_RUN:=False}"
+        pick=""
+        for item in ${PARAMETER_PACKAGES:-}; do
+          name=${item%%=*}; fixed=""; [ "$item" != "$name" ] && fixed=${item#*=}
+          case "$name" in ''|-*|*[!A-Za-z0-9.+_:-]*) echo "bad package name: $name" >&2; exit 2 ;; esac
+          case "$fixed" in *[!A-Za-z0-9.+~:_-]*) echo "bad version for $name: $fixed" >&2; exit 2 ;; esac
+          if command -v dpkg-query >/dev/null 2>&1; then
+            inst=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$name" 2>/dev/null || true)
+            case "$inst" in "installed "*) inst=${inst#installed } ;; *) echo "skip $name: not installed"; continue ;; esac
+            # a fixed version from an advisory is the source version: it has no epoch when the binary has one (bsdutils 1:2.34-...)
+            case "$fixed" in ''|*:*) ;; *) case "$inst" in *:*) fixed=${inst%%:*}:$fixed ;; esac ;; esac
+            if [ -n "$fixed" ] && dpkg --compare-versions "$inst" ge "$fixed"; then echo "skip $name: $inst already fixes it ($fixed)"; continue; fi
+          elif ! rpm -q "$name" >/dev/null 2>&1; then
+            echo "skip $name: not installed"; continue
+          fi
+          pick="$pick $name"
+        done
+        if [ -z "$pick" ]; then echo "nothing to patch on this host"; exit 0; fi
+        echo "packages to upgrade:$pick"
+        if command -v apt-get >/dev/null 2>&1; then
+          # shellcheck disable=SC2086 # pick holds checked package names
+          if [ "$PARAMETER_DRY_RUN" = True ]; then LC_ALL=C apt-get -s install --only-upgrade $pick | grep -E '^(Inst|[0-9]+ upgraded)' || true; exit 0; fi
+          apt-get update -qq
+          # shellcheck disable=SC2086
+          DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade $pick
+        elif command -v dnf >/dev/null 2>&1; then
+          # shellcheck disable=SC2086
+          if [ "$PARAMETER_DRY_RUN" = True ]; then dnf -q check-update $pick || [ $? -eq 100 ]; exit 0; fi
+          # shellcheck disable=SC2086
+          dnf -y upgrade $pick
+        else
+          echo "this host has neither apt-get nor dnf"
+          exit 1
+        fi
+        if [ -f /var/run/reboot-required ]; then echo "reboot required: $(tr '\n' ' ' < /var/run/reboot-required.pkgs 2>/dev/null)"; fi

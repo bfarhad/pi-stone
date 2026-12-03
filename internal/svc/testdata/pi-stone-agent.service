@@ -1,0 +1,17 @@
+[Unit]
+Description=Pi-Stone pi-stone-agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/pi-stone-agent run --config /etc/pi-stone/pi-stone-agent.yaml
+Restart=on-failure
+RestartSec=5
+StateDirectory=pi-stone-agent
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

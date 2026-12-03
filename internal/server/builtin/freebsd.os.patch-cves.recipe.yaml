@@ -1,0 +1,54 @@
+# Built into pi-stone. Upgrades only the packages that fix CVEs; Patching fills PACKAGES from the host's pkg audit.
+# It has no schedule.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: freebsd.os.patch-cves
+spec:
+  kind: os.patch-cves
+  risk: write
+  idempotent: true
+  rollback: { none: "package upgrades are not undone; restore a boot environment or snapshot if an update breaks the host" }
+  params:
+    PACKAGES: { type: string, default: "" }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Upgrade only the packages named in PACKAGES (space-separated names; a `name=version` item is read as
+        its name), the ones pkg audit reports as vulnerable with a fixed pending update. FreeBSD and
+        FreeBSD-kernel stand for the base system: they run freebsd-update fetch install, which installs the
+        latest patch level of this release (a new kernel needs a reboot). Other pending updates stay;
+        freebsd.os.upgrade installs all of them. The check phase runs it as a dry run: it only lists what would change.
+    - id: patch-freebsd
+      type: code
+      runtime: bash
+      os: freebsd
+      phase: apply
+      source: |
+        set -euf # -f: no glob expansion of PACKAGES
+        : "${PARAMETER_DRY_RUN:=False}"
+        pick="" base=""
+        for item in ${PARAMETER_PACKAGES:-}; do
+          name=${item%%=*}
+          case "$name" in ''|-*|*[!A-Za-z0-9.+_-]*) echo "bad package name: $name" >&2; exit 2 ;; esac
+          case "$name" in
+            FreeBSD|FreeBSD-kernel) base=1; continue ;;
+          esac
+          if ! pkg info -e "$name"; then echo "skip $name: not installed"; continue; fi
+          pick="$pick $name"
+        done
+        if [ -z "$pick$base" ]; then echo "nothing to patch on this host"; exit 0; fi
+        if [ -n "$pick" ]; then
+          echo "packages to upgrade:$pick"
+          # shellcheck disable=SC2086 # pick holds checked package names
+          if [ "$PARAMETER_DRY_RUN" = True ]; then pkg upgrade -n $pick || true; else pkg upgrade -y $pick; fi
+        fi
+        if [ -n "$base" ]; then
+          echo "base system: $(freebsd-version -u), kernel $(freebsd-version -k)"
+          if [ "$PARAMETER_DRY_RUN" = True ]; then echo "dry run: would run freebsd-update fetch install"; exit 0; fi
+          PAGER=cat freebsd-update --not-running-from-cron fetch
+          PAGER=cat freebsd-update --not-running-from-cron install || [ $? -eq 2 ] # 2: no updates to install
+          echo "base system now: $(freebsd-version -u), kernel $(freebsd-version -k)"
+        fi
+        if [ "$(freebsd-version -k)" != "$(uname -r)" ]; then echo "reboot required: kernel $(freebsd-version -k) is installed, $(uname -r) runs"; fi

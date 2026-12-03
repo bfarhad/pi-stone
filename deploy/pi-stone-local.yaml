@@ -1,0 +1,14 @@
+# Smallest config for a first run: embedded state file, dashboard on loopback, agent API with mutual TLS.
+#   ./bin/pi-stone serve --config deploy/pi-stone-local.yaml
+# Set agent.public_url to an address your hosts can reach (a DNS name or IP), and add that name to server_cert_sans.
+apiVersion: pi-stone/v1
+kind: ServerConfig
+spec:
+  data_dir: ./data
+  log_level: info
+  operator:
+    listen: 127.0.0.1:8080
+  agent:
+    listen: 0.0.0.0:8443
+    public_url: https://localhost:8443
+  server_cert_sans: [localhost]

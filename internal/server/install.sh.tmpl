@@ -1,0 +1,207 @@
+#!/bin/sh
+# Pi-Stone agent installer, made for one host. Server version {{.Version}}.
+# It downloads pi-stone-agent from the server, checks the SHA-256, enrolls this host with a one-time
+# token and starts the service. Everything it does is in this file.
+# Environment: PISTONE_PREFIX=DIR installs under DIR (tests), PISTONE_NO_SERVICE=1 skips the service,
+# PISTONE_WITH_PI=1 also installs node and pi from this server and turns AI runs on for this host.
+# PISTONE_PI_CONNECT=all|no|user1,user2 connects pi of these accounts to the panel's LLM gateway and turns the
+# pi inventory on, without asking. Unset, the installer asks on the terminal when it finds pi installs.
+set -eu
+umask 077
+
+SERVER='{{.Server}}'
+# Downloads come from DL. With DL_CA=internal they must carry the server CA; with system (edge proxy or tunnel)
+# the public certificate is checked by the system CAs. Every file is also checked against its SHA-256 below.
+DL='{{.Download}}'
+DL_CA='{{.DownloadCA}}'
+TOKEN='{{.Token}}'
+CA_SHA256='{{.CAPin}}'
+VERSION='{{.Version}}'
+PREFIX="${PISTONE_PREFIX:-}"
+BIN_DIR="$PREFIX/usr/local/bin"
+CONF_DIR="$PREFIX/etc/pi-stone"
+STATE_DIR="$PREFIX/var/lib/pi-stone-agent"
+OPT="$PREFIX/opt/pi-stone"
+
+die() { printf 'install: %s\n' "$*" >&2; exit 1; }
+dl() { if [ "$DL_CA" = internal ]; then curl -fsSL --cacert "$CONF_DIR/ca.pem" "$@"; else curl -fsSL "$@"; fi; }
+say() { printf 'install: %s\n' "$*"; }
+
+# pi_accounts prints root and the regular accounts (uid 1000-59999) that have a pi install (~/.pi/agent).
+pi_accounts() {
+  if [ "$os" = darwin ]; then
+    [ -d "$PREFIX/var/root/.pi/agent" ] && printf 'root '
+    for home in "$PREFIX"/Users/*; do
+      [ -d "$home/.pi/agent" ] && printf '%s ' "${home##*/}"
+    done
+  elif [ -r "$PREFIX/etc/passwd" ]; then
+    while IFS=: read -r name _ uid _ _ home _; do
+      case "$uid" in ''|*[!0-9]*) continue ;; esac
+      [ "$uid" -eq 0 ] || { [ "$uid" -ge 1000 ] && [ "$uid" -le 59999 ]; } || continue
+      [ -d "$PREFIX$home/.pi/agent" ] && printf '%s ' "$name"
+    done < "$PREFIX/etc/passwd"
+  fi
+  return 0
+}
+
+# pi_users decides whose pi is connected: PISTONE_PI_CONNECT, else the answer on the terminal. It prints the names.
+pi_users() {
+  found=$(pi_accounts)
+  answer="${PISTONE_PI_CONNECT:-}"
+  if [ -z "$answer" ]; then
+    [ -n "$found" ] || return 0
+    # the script comes on stdin (curl | sh): ask on the terminal, and skip when there is none
+    (: </dev/tty) 2>/dev/null || return 0 # a failed exec redirect would end the script
+    exec 3</dev/tty
+    printf 'install: pi is installed for: %s\n' "${found% }" >/dev/tty
+    printf 'install: connect it to Pi-Stone (panel LLM gateway and pi inventory)? [Y]es / [n]o / account names: ' >/dev/tty
+    read -r answer <&3 || answer=n
+    exec 3<&-
+    [ -n "$answer" ] || answer=all
+  fi
+  case "$answer" in
+    all|y|Y|yes|Yes) answer="$found" ;;
+    no|n|N|No) return 0 ;;
+  esac
+  set -f # split the answer into names, never expand * to file names (runs in $(pi_users), so it stays there)
+  for u in $(printf '%s' "$answer" | tr ',' ' '); do
+    if printf '%s' "$u" | grep -Eq '^[a-z_][a-z0-9_-]{0,31}$'; then printf '%s ' "$u"
+    else say "skipped '$u': not a Unix account name" >&2; fi
+  done
+}
+
+main() {
+  os=$(uname -s | tr 'A-Z' 'a-z')
+  case "$os" in linux|darwin|freebsd) ;; *) die "unsupported system $os (Linux, macOS and FreeBSD only)" ;; esac
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) die "unsupported CPU $(uname -m)" ;;
+  esac
+  if [ -z "$PREFIX" ] && [ "$(id -u)" -ne 0 ]; then die "run as root: pipe the download into 'sudo sh'"; fi
+  command -v curl >/dev/null 2>&1 || die "curl is required"
+  if command -v sha256sum >/dev/null 2>&1; then hashcmd="sha256sum"
+  elif command -v shasum >/dev/null 2>&1; then hashcmd="shasum -a 256"
+  elif command -v sha256 >/dev/null 2>&1; then hashcmd="sha256 -r" # FreeBSD base
+  else die "sha256sum or shasum is required"; fi
+
+  build="pi-stone-agent-$os-$arch"
+  case "$build" in
+{{- range $name, $sum := .Builds}}
+    {{$name}}) want='{{$sum}}' ;;
+{{- end}}
+    *) die "this server has no agent build for $os/$arch" ;;
+  esac
+
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  mkdir -p "$BIN_DIR" "$CONF_DIR" "$STATE_DIR"
+  chmod 700 "$STATE_DIR"
+
+  # The server CA. The host trusts only this CA for the agent connection.
+  cat > "$CONF_DIR/ca.pem" <<'PISTONE_CA_PEM'
+{{.CAPEM}}
+PISTONE_CA_PEM
+  chmod 644 "$CONF_DIR/ca.pem"
+
+  say "downloading $build"
+  dl -o "$tmp/pi-stone-agent" "$DL/install/bin/$build" || die "download failed"
+  got=$($hashcmd "$tmp/pi-stone-agent" | awk '{print $1}')
+  [ "$got" = "$want" ] || die "checksum mismatch: got $got, want $want"
+  chmod 755 "$tmp/pi-stone-agent"
+  "$tmp/pi-stone-agent" --version >/dev/null 2>&1 || die "the downloaded build does not run on this host"
+  cp "$tmp/pi-stone-agent" "$BIN_DIR/pi-stone-agent.new"
+  mv -f "$BIN_DIR/pi-stone-agent.new" "$BIN_DIR/pi-stone-agent"
+
+  if [ -e "$STATE_DIR/enrollment.json" ]; then
+    say "this host is already enrolled: only the binary was updated"
+  else
+    printf '%s' "$TOKEN" > "$tmp/enroll.token"
+    "$BIN_DIR/pi-stone-agent" enroll --server "$SERVER" --token-file "$tmp/enroll.token" \
+      --ca-pin "sha256:$CA_SHA256" --ca-file "$CONF_DIR/ca.pem" --state-dir "$STATE_DIR" \
+      || die "enrollment failed: an install link works once and expires"
+  fi
+
+  ai_yaml=""
+  if [ -n "${PISTONE_WITH_PI:-}" ]; then
+    command -v tar >/dev/null 2>&1 || die "tar is required to install pi"
+    mkdir -p "$OPT"
+    for part in node pi; do
+      name="$part-$os-$arch.tar.gz"
+      case "$name" in
+{{- range $name, $sum := .Bundles}}
+        {{$name}}) want='{{$sum}}' ;;
+{{- end}}
+        *) die "this server has no $name: copy it to its dist directory" ;;
+      esac
+      say "downloading $name"
+      dl -o "$tmp/$name" "$DL/install/bin/$name" || die "download of $name failed"
+      got=$($hashcmd "$tmp/$name" | awk '{print $1}')
+      [ "$got" = "$want" ] || die "checksum mismatch for $name: got $got, want $want"
+      rm -rf "$OPT/$part.new"
+      mkdir -p "$OPT/$part.new"
+      tar -xzf "$tmp/$name" -C "$OPT/$part.new" --strip-components=1 || die "cannot unpack $name"
+      rm -rf "$OPT/$part.old"
+      if [ -e "$OPT/$part" ]; then mv "$OPT/$part" "$OPT/$part.old"; fi
+      mv "$OPT/$part.new" "$OPT/$part"
+      rm -rf "$OPT/$part.old"
+    done
+    "$OPT/node/bin/node" --version >/dev/null 2>&1 || die "the node bundle does not run on this host"
+    [ -x "$OPT/pi/bin/pi" ] || die "the pi bundle has no bin/pi"
+    # pi needs node on its PATH; the agent passes pi only the PATH it has itself.
+    cat > "$OPT/pi-run" <<PISTONE_WRAP
+#!/bin/sh
+PATH="$OPT/node/bin:\$PATH"
+export PATH
+exec "$OPT/pi/bin/pi" "\$@"
+PISTONE_WRAP
+    chmod 755 "$OPT/pi-run"
+    # `pi` on every shell's PATH, also after an update (a bundle swap keeps this link): a link in $BIN_DIR needs no
+    # edit of any .bashrc and works for login, non-login and sudo shells. A different `pi` there is left alone.
+    if { [ ! -e "$BIN_DIR/pi" ] && [ ! -L "$BIN_DIR/pi" ]; } || [ "$(readlink "$BIN_DIR/pi" 2>/dev/null)" = "$OPT/pi-run" ]; then
+      ln -sfn "$OPT/pi-run" "$BIN_DIR/pi"
+    else
+      say "$BIN_DIR/pi exists and is not ours: left alone, run $OPT/pi-run instead"
+    fi
+    ai_yaml="  ai:
+    enabled: true
+    pi_bin: $OPT/pi-run"
+    if [ -f "$OPT/pi/pi-stone-ext/index.ts" ]; then ai_yaml="$ai_yaml
+    extension: $OPT/pi/pi-stone-ext/index.ts"; fi
+  fi
+
+  pi_yaml=""
+  users=$(pi_users)
+  if [ -n "$users" ]; then
+    pi_yaml="  pi_hosts:
+    inventory: true
+    gateway_users: [$(printf '%s' "$users" | sed 's/ *$//; s/  */, /g')]"
+    say "pi of ${users% } will use the panel LLM gateway"
+  fi
+
+  if [ ! -e "$CONF_DIR/pi-stone-agent.yaml" ]; then
+    cat > "$CONF_DIR/pi-stone-agent.yaml" <<PISTONE_CONF
+apiVersion: pi-stone/v1
+kind: AgentConfig
+spec:
+  server: $SERVER
+  state_dir: $STATE_DIR
+$ai_yaml
+$pi_yaml
+PISTONE_CONF
+  elif [ -n "$ai_yaml$pi_yaml" ]; then
+    say "$CONF_DIR/pi-stone-agent.yaml exists and was not changed: add this under spec, then restart the agent:"
+    printf '%s\n' "$ai_yaml" "$pi_yaml" | sed '/^$/d'
+  fi
+
+  if [ -n "${PISTONE_NO_SERVICE:-}" ]; then
+    say "service not installed (PISTONE_NO_SERVICE is set)"
+  else
+    "$BIN_DIR/pi-stone-agent" service install --config "$CONF_DIR/pi-stone-agent.yaml" || die "service install failed"
+    "$BIN_DIR/pi-stone-agent" service stop >/dev/null 2>&1 || true
+    "$BIN_DIR/pi-stone-agent" service start || die "service start failed"
+  fi
+  say "pi-stone-agent $VERSION is installed. The host shows up in the dashboard within a minute."
+}
+
+main "$@"

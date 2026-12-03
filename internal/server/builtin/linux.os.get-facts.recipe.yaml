@@ -1,0 +1,54 @@
+# Built into pi-stone. Reports what the host is: release, kernel, hardware, disks, network, packages and services.
+# Pi-Stone runs it once on each Linux host right after enrollment (or approval); run it again any time.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: linux.os.get-facts
+spec:
+  kind: os.get-facts
+  risk: read
+  idempotent: true
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Report the OS release, kernel, CPU, memory, disks, network addresses, virtualization, time zone,
+        package manager with its package count, init system and running services. It reads only. Pi-Stone
+        runs it once when a Linux host is enrolled (or approved); the job output is the host's first report.
+    - id: facts-linux
+      type: code
+      runtime: bash
+      os: linux
+      phase: apply
+      source: |
+        set -u
+        section() { printf '\n== %s\n' "$1"; }
+        has() { command -v "$1" >/dev/null 2>&1; }
+        section os
+        if [ -r /etc/os-release ]; then . /etc/os-release; echo "release: ${PRETTY_NAME:-$NAME}"; echo "id: ${ID:-?} ${ID_LIKE:-}"; fi
+        echo "kernel: $(uname -srm)"
+        echo "hostname: $(hostname)"
+        echo "uptime: $(uptime | sed 's/^ *//')"
+        echo "time zone: $(date +%Z) (UTC offset $(date +%z))"
+        if has systemd-detect-virt; then echo "virtualization: $(systemd-detect-virt 2>/dev/null || echo none)"; fi
+        section hardware
+        echo "cpus: $(nproc 2>/dev/null || grep -c ^processor /proc/cpuinfo)"
+        echo "cpu model: $(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2- | sed 's/^ *//')"
+        awk '/^MemTotal|^MemAvailable|^SwapTotal/ {printf "%s %d MiB\n", $1, $2/1024}' /proc/meminfo
+        section disks
+        df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null || df -hP
+        section network
+        if has ip; then ip -brief address 2>/dev/null; else hostname -I 2>/dev/null; fi
+        if [ -r /etc/resolv.conf ]; then grep -E '^(nameserver|search)' /etc/resolv.conf; fi
+        section packages
+        if has dpkg-query; then echo "dpkg: $(dpkg-query -f '.\n' -W | wc -l) packages"; fi
+        if has rpm; then echo "rpm: $(rpm -qa | wc -l) packages"; fi
+        for m in apt-get dnf yum zypper apk; do if has "$m"; then echo "manager: $m"; break; fi; done
+        section services
+        if [ -d /run/systemd/system ]; then
+          echo "init: systemd"
+          systemctl list-units --type=service --state=running --no-legend --no-pager 2>/dev/null | awk '{print $1}' | head -n 60
+        else
+          echo "init: $(ps -p 1 -o comm= 2>/dev/null)"
+        fi
+        exit 0

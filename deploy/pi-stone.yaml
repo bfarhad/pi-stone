@@ -1,0 +1,35 @@
+# Example ServerConfig for compose. Field names follow internal/config (agent A).
+# Secrets are files, never values: the database password comes from password_file.
+apiVersion: pi-stone/v1
+kind: ServerConfig
+spec:
+  data_dir: /var/lib/pi-stone
+  log_level: info
+  operator:
+    # Loopback: no TLS needed. A non-loopback address needs operator.tls (see internal/config).
+    listen: 127.0.0.1:8080
+  agent:
+    # Always TLS. 0.0.0.0 so the pi-stone-agent container can reach it on the compose network.
+    listen: 0.0.0.0:8443
+    public_url: https://pi-stone:8443
+  # How people and VMs reach the dashboard, /mcp and install links. standard (default): this listener.
+  # edge: a proxy in front ends TLS; tunnel: pi-stone runs cloudflared (token in a secret file) and the tunnel's
+  # public hostname points to http://127.0.0.1:8080. The agent API keeps its own TLS port in every mode.
+  # routing:
+  #   mode: tunnel
+  #   public_url: https://panel.example.com
+  #   tunnel: {token_file: /run/secrets/cloudflared_token}
+  #   # edge only: proxies allowed to set X-Forwarded-For (default this host)
+  #   # trusted_proxies: [10.0.0.0/8]
+  # Model Context Protocol at /mcp on the operator listener; tokens from the API tokens page. Off by default.
+  # mcp: {enabled: true}
+  # DNS names the agent listener certificate must also be valid for.
+  server_cert_sans: [pi-stone]
+  database:
+    host: postgres
+    port: 5432
+    name: pi-stone
+    user: pi-stone
+    password_file: /run/secrets/pg_password
+    # The database is on the private compose network only. Use verify-full over any real network.
+    sslmode: disable

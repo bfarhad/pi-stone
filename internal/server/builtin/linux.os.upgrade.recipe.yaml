@@ -1,0 +1,69 @@
+# Built into pi-stone. Installs pending package updates. It has no schedule: run it by hand, or make a schedule
+# for it on the Jobs page.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: linux.os.upgrade
+spec:
+  kind: os.upgrade
+  risk: write
+  idempotent: true
+  rollback: { none: "package upgrades are not undone; restore a snapshot if an update breaks the host" }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Install the pending package updates: apt-get upgrade --with-new-pkgs (it never removes packages),
+        or dnf upgrade. Config files that were changed locally are kept. Services may restart; the job
+        says when the host needs a reboot. The check phase and dry runs only list what would change.
+        After a real run the agent updates itself to this server's build and restarts (agents from 0.8.38 on;
+        the old binary stays next to it as .prev). On macOS only the agent is updated.
+    - id: check-linux
+      type: code
+      runtime: bash
+      os: linux
+      phase: check
+      source: |
+        set -eu
+        if command -v apt-get >/dev/null 2>&1; then
+          LC_ALL=C apt-get -s upgrade --with-new-pkgs | grep -E '^(Inst|[0-9]+ upgraded)' || true
+        elif command -v dnf >/dev/null 2>&1; then
+          dnf -q check-update || [ $? -eq 100 ]
+        else
+          echo "this host has neither apt-get nor dnf"
+          exit 1
+        fi
+    - id: apply-linux
+      type: code
+      runtime: bash
+      os: linux
+      phase: apply
+      source: |
+        set -eu
+        : "${PARAMETER_DRY_RUN:=False}"
+        if command -v apt-get >/dev/null 2>&1; then
+          if [ "$PARAMETER_DRY_RUN" = "True" ]; then LC_ALL=C apt-get -s upgrade --with-new-pkgs; exit 0; fi
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade --with-new-pkgs
+        elif command -v dnf >/dev/null 2>&1; then
+          if [ "$PARAMETER_DRY_RUN" = "True" ]; then dnf -q check-update || [ $? -eq 100 ]; exit 0; fi
+          dnf -y upgrade
+        else
+          echo "this host has neither apt-get nor dnf"
+          exit 1
+        fi
+        if [ -f /var/run/reboot-required ]; then echo "reboot required: $(tr '\n' ' ' < /var/run/reboot-required.pkgs 2>/dev/null)"; fi
+    - id: agent-update
+      type: code
+      runtime: bash
+      os: [linux, darwin]
+      phase: apply
+      source: |
+        set -eu
+        if [ "${PARAMETER_DRY_RUN:-False}" = "True" ]; then echo "dry run: after a real run the agent updates to the server's build"; exit 0; fi
+        if [ -n "${PISTONE_AGENT_UPDATE_FILE:-}" ]; then
+          : > "$PISTONE_AGENT_UPDATE_FILE"
+          echo "agent update asked: it runs after this job, the result is in the job message"
+        else
+          echo "this agent is older than 0.8.38 and cannot update itself: run its install link again"
+        fi

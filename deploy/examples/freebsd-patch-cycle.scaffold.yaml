@@ -1,0 +1,17 @@
+# Patch cycle for FreeBSD hosts, in a fixed order: refresh the pkg catalog and the vulnerability database, then
+# upgrade packages only. The base system and kernel (freebsd-update) stay a separate, planned step
+# (freebsd.os.upgrade, then a reboot by you).
+apiVersion: pi-stone/v1
+kind: Scaffold
+metadata: { name: freebsd-patch-cycle }
+spec:
+  kind: os.patch-cycle
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Refresh the pkg catalog and the vulnerability database (freebsd.os.cve-scan), then upgrade packages
+        (freebsd.os.upgrade-software). The base system and kernel are not touched and nothing reboots.
+  steps:
+    - { recipe: freebsd.os.cve-scan }
+    - { recipe: freebsd.os.upgrade-software }

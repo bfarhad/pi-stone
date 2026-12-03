@@ -1,0 +1,31 @@
+# Built into pi-stone. Runs one shell command that pi wrote during an AI run (the run_command tool). The server takes
+# it from pi only when the ai.commands setting is any; each command waits for an operator unless the run is in free
+# mode. Operators may run it by hand too: it is a job like any other, signed and in the audit log.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: pi.command
+spec:
+  kind: pi.command
+  risk: write
+  idempotent: false
+  rollback: { none: "a free shell command has no known undo" }
+  params:
+    COMMAND: { type: string, default: "" }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Run one shell command (bash) on the host as the agent's user, root on most hosts. pi uses it for
+        commands it writes when no recipe fits. There is no sandbox: read the command before you approve it.
+        Save what worked as a recipe with `pi save NAME` in the terminal.
+    - id: run
+      type: code
+      runtime: bash
+      os: [linux, darwin]
+      phase: apply
+      source: |
+        : "${PARAMETER_DRY_RUN:=False}"
+        if [ -z "${PARAMETER_COMMAND:-}" ]; then echo "no command given" >&2; exit 2; fi
+        if [ "$PARAMETER_DRY_RUN" = "True" ]; then printf 'dry run: would run:\n%s\n' "$PARAMETER_COMMAND"; exit 0; fi
+        exec bash -c "$PARAMETER_COMMAND"

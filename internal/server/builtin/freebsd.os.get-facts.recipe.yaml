@@ -1,0 +1,51 @@
+# Built into pi-stone. Reports what the host is: release and patch level, hardware, disks, network, packages and
+# services. Pi-Stone runs it once on each FreeBSD host right after enrollment (or approval); run it again any time.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: freebsd.os.get-facts
+spec:
+  kind: os.get-facts
+  risk: read
+  idempotent: true
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Report the FreeBSD release with the kernel and userland patch levels, CPU, memory, disks, network
+        addresses, jail or VM, time zone, pkg with its package count and enabled services. It reads only.
+        Pi-Stone runs it once when a FreeBSD host is enrolled (or approved). Recipes need bash on FreeBSD
+        (pkg install bash).
+    - id: facts-freebsd
+      type: code
+      runtime: bash
+      os: freebsd
+      phase: apply
+      source: |
+        set -u
+        section() { printf '\n== %s\n' "$1"; }
+        section os
+        if [ -r /etc/os-release ]; then . /etc/os-release; echo "release: ${PRETTY_NAME:-$NAME}"; fi
+        echo "kernel: $(freebsd-version -k) running $(uname -r)"
+        echo "userland: $(freebsd-version -u)"
+        echo "hostname: $(hostname)"
+        echo "uptime: $(uptime | sed 's/^ *//')"
+        echo "time zone: $(date +%Z) (UTC offset $(date +%z))"
+        echo "jail: $([ "$(sysctl -n security.jail.jailed)" = 1 ] && echo yes || echo no)"
+        echo "virtualization: $(sysctl -n kern.vm_guest)"
+        section hardware
+        echo "cpus: $(sysctl -n hw.ncpu)"
+        echo "cpu model: $(sysctl -n hw.model)"
+        echo "memory: $(( $(sysctl -n hw.physmem) / 1048576 )) MiB"
+        swapinfo -m 2>/dev/null | tail -n +2
+        section disks
+        df -h -t ufs,zfs 2>/dev/null || df -h
+        section network
+        ifconfig -a inet 2>/dev/null | awk '/^[a-z]/ {i=$1} /inet / {print i, $2}'
+        if [ -r /etc/resolv.conf ]; then grep -E '^(nameserver|search)' /etc/resolv.conf; fi
+        section packages
+        if pkg -N >/dev/null 2>&1; then echo "pkg: $(pkg query '%n' | wc -l | tr -d ' ') packages"; else echo "pkg: not bootstrapped"; fi
+        section services
+        echo "init: rc"
+        service -e 2>/dev/null | sed 's|.*/||' | head -n 60
+        exit 0

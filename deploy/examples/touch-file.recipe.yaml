@@ -1,0 +1,41 @@
+# Write-risk recipe: creates an empty file. Dry run reports what it would do and changes nothing.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: touch-file
+spec:
+  kind: demo.touch-file
+  risk: write
+  idempotent: true
+  rollback: cell
+  params:
+    TARGET: { type: string, default: /tmp/pi-stone-e2e.touch }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Create an empty file at TARGET. Rollback removes it.
+        Use it to test write-risk jobs on a lab host. Do not point TARGET at a system path.
+    - id: apply-linux
+      type: code
+      runtime: bash
+      os: linux
+      phase: apply
+      source: |
+        set -eu
+        : "${PARAMETER_DRY_RUN:=False}"
+        target="${PARAMETER_TARGET:-/tmp/pi-stone-e2e.touch}"
+        if [ "$PARAMETER_DRY_RUN" = "True" ]; then
+          echo "dry run: would create $target"
+          exit 0
+        fi
+        : > "$target"
+        echo "created $target"
+    - id: rollback-linux
+      type: code
+      runtime: bash
+      os: linux
+      phase: rollback
+      source: |
+        set -eu
+        rm -f -- "${PARAMETER_TARGET:-/tmp/pi-stone-e2e.touch}"

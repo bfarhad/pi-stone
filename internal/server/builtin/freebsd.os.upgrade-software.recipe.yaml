@@ -1,0 +1,49 @@
+# Built into pi-stone. Installs the pending package updates only: the base system and kernel stay, nothing reboots.
+# It has no schedule: run it by hand, or make a schedule for it on the Jobs page.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: freebsd.os.upgrade-software
+spec:
+  kind: os.upgrade
+  risk: write
+  idempotent: true
+  rollback: { none: "package upgrades are not undone; restore a boot environment or snapshot if an update breaks the host" }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Install the pending package updates (pkg upgrade), without a reboot. The base system and kernel stay
+        as they are: freebsd-update does not run, so freebsd.os.upgrade installs those. pkg restarts no
+        services. The last cell checks that no package updates are left and shows the kernel. The check
+        phase and dry runs only list what would change.
+    - id: detect-state
+      type: code
+      runtime: bash
+      os: freebsd
+      phase: check
+      source: |
+        set -eu
+        echo "kernel: running $(uname -r), installed $(freebsd-version -k); userland $(freebsd-version -u)"
+        pkg upgrade -n || true
+    - id: apply-software
+      type: code
+      runtime: bash
+      os: freebsd
+      phase: apply
+      source: |
+        set -eu
+        if [ "${PARAMETER_DRY_RUN:-False}" = True ]; then pkg upgrade -n || true; exit 0; fi
+        pkg upgrade -y
+    - id: verify-software
+      type: code
+      runtime: bash
+      os: freebsd
+      phase: apply
+      source: |
+        set -eu
+        if [ "${PARAMETER_DRY_RUN:-False}" = True ]; then exit 0; fi
+        echo "kernel: running $(uname -r) (not changed, no reboot), installed $(freebsd-version -k); userland $(freebsd-version -u)"
+        left=$(pkg version -qvURL=) # an error stops the job (set -e), it must not read as "none left"
+        if [ -n "$left" ]; then echo "FAIL package updates still pending: $left"; exit 1; fi
+        echo "OK no package updates pending"

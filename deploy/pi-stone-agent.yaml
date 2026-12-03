@@ -1,0 +1,12 @@
+# Example AgentConfig for the test container. Field names follow internal/agent/config.go (agent B).
+# The enrollment token is never stored here: pass it to `pi-stone-agent enroll` with --token-file.
+apiVersion: pi-stone/v1
+kind: AgentConfig
+spec:
+  server: https://pi-stone:8443
+  state_dir: /var/lib/pi-stone
+  policy:
+    allow_risks: [read, write]
+    allow_runtimes: [bash, python]
+    max_cell_seconds: 120
+    require_dry_run_first: false

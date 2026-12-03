@@ -1,0 +1,77 @@
+# Pi-Stone v0.1 reference deployment: pi-stone + PostgreSQL, and an optional test agent.
+# For lab testing only. See ../README.md.
+#
+#   mkdir -p secrets && chmod 700 secrets
+#   head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > secrets/pg_password && chmod 644 secrets/pg_password
+#   : > secrets/enroll_token
+#   docker compose up -d --wait
+#   docker compose exec pi-stone pi-stonectl --token-file /var/lib/pi-stone/bootstrap-token host list
+#
+# The operator API listens on 127.0.0.1 inside the pi-stone container (the rule for a listener
+# without TLS), so it is not published. Use `docker compose exec pi-stone pi-stonectl ...`.
+name: pi-stone
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:size=64m"]
+
+services:
+  postgres:
+    image: postgres:16.15-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    environment:
+      POSTGRES_USER: pi-stone
+      POSTGRES_DB: pi-stone
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    secrets: [pg_password]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pi-stone -d pi-stone"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  pi-stone:
+    build: {context: .., dockerfile: deploy/Dockerfile, target: pi-stone}
+    image: pi-stone/pi-stone:${PISTONE_VERSION:-dev}
+    <<: *hardened
+    command: ["serve", "--config", "/etc/pi-stone/pi-stone.yaml"]
+    volumes:
+      - pi-stone-data:/var/lib/pi-stone
+      - ./pi-stone.yaml:/etc/pi-stone/pi-stone.yaml:ro
+    secrets: [pg_password]
+    depends_on:
+      postgres: {condition: service_healthy}
+    # The image HEALTHCHECK (`pi-stone healthcheck`) applies.
+    restart: unless-stopped
+    # routing.mode tunnel: add `secrets: [pg_password, cloudflared_token]` and the routing block in pi-stone.yaml.
+    # To let agents on other hosts reach the agent API (always TLS), publish it:
+    # ports: ["127.0.0.1:8443:8443"]   # use a reachable address and set agent.public_url
+
+  # Test agent. Profile "agent": docker compose --profile agent up -d pi-stone-agent
+  # Enroll it first (see scripts/e2e.sh). Tests only: bash and python3 inside, non-root, read-only rootfs.
+  pi-stone-agent:
+    profiles: [agent]
+    build: {context: .., dockerfile: deploy/Dockerfile, target: pi-stone-agent}
+    image: pi-stone/pi-stone-agent-test:${PISTONE_VERSION:-dev}
+    <<: *hardened
+    command: ["run", "--config", "/etc/pi-stone/pi-stone-agent.yaml"]
+    volumes:
+      - pi-stone-agent-data:/var/lib/pi-stone
+      - ./pi-stone-agent.yaml:/etc/pi-stone/pi-stone-agent.yaml:ro
+    secrets: [enroll_token]
+    depends_on:
+      pi-stone: {condition: service_healthy}
+
+secrets:
+  pg_password: {file: ./secrets/pg_password}
+  enroll_token: {file: ./secrets/enroll_token}
+  # routing.mode tunnel: the cloudflared tunnel token (Zero Trust > Networks > Tunnels), mode 0600.
+  # cloudflared_token: {file: ./secrets/cloudflared_token}
+
+volumes:
+  pgdata:
+  pi-stone-data:
+  pi-stone-agent-data:

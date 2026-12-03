@@ -1,0 +1,18 @@
+# Patch cycle for Linux hosts, in a fixed order: refresh the package lists and CVE data, then install the pending
+# package updates WITHOUT the kernel and without a reboot. The kernel update stays a separate, planned step
+# (linux.os.upgrade, then a reboot by you).
+apiVersion: pi-stone/v1
+kind: Scaffold
+metadata: { name: linux-patch-cycle }
+spec:
+  kind: os.patch-cycle
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Refresh the package lists (linux.os.cve-scan), then install pending package updates without the kernel
+        (linux.os.upgrade-software). Nothing reboots. A new kernel stays pending until you run linux.os.upgrade
+        and reboot the host yourself.
+  steps:
+    - { recipe: linux.os.cve-scan }
+    - { recipe: linux.os.upgrade-software }

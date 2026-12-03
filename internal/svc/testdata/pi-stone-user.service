@@ -1,0 +1,16 @@
+[Unit]
+Description=Pi-Stone pi-stone
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/pi-stone serve --config /etc/pi-stone/pi-stone.yaml
+Restart=on-failure
+RestartSec=5
+StateDirectory=pi-stone
+StateDirectoryMode=0700
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

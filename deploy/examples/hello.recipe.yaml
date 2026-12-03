@@ -1,0 +1,26 @@
+# Smallest useful recipe: read-only, honours the dry-run flag.
+apiVersion: pi-stone/v1
+kind: Recipe
+metadata:
+  name: hello
+spec:
+  kind: demo.hello
+  risk: read
+  idempotent: true
+  params:
+    NAME: { type: string, default: world }
+  cells:
+    - id: prompt
+      type: markdown
+      source: |
+        Print a greeting. Changes nothing on the host.
+        Use it to test that a host runs signed jobs. Do not use it for anything else.
+    - id: apply-linux
+      type: code
+      runtime: bash
+      os: linux
+      phase: apply
+      source: |
+        : "${PARAMETER_DRY_RUN:=False}"
+        echo "hello ${PARAMETER_NAME}"
+        echo "dry_run=${PARAMETER_DRY_RUN}"
