@@ -24,6 +24,7 @@ curl -fsSL -k --pinnedpubkey 'sha256//...' 'https://SERVER:8443/install/ist_...'
 - `-k` skips the CA check only because the host does not know the internal CA yet. `--pinnedpubkey` still pins the server key, so only your server can answer.
 - The link works once and expires (default 1 hour, `--ttl`). The token in it is the only secret. Do not paste links into chats or tickets.
 - `--approval manual`: the host waits as **pending** until you approve it (Hosts page, or `pi-stonectl host approve ID`). Use it. Without it a host that enrolls is trusted at once.
+- The last step of the script enrolls at the **agent URL** (`agent.public_url`). The host must resolve that name and reach its port. `localhost`, `host.docker.internal` and LAN addresses do not work from another network. A tunnel does not carry the agent port: for a server behind NAT see [11 Routing and certificates](11-routing-certificates.md) (Tailscale).
 - Behind a tunnel or proxy the link is `curl -fsSL 'https://panel.example.com/install/...' | sudo sh` and the public certificate is checked normally ([11 Routing and certificates](11-routing-certificates.md)).
 
 ## After enrollment

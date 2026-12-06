@@ -68,7 +68,7 @@ Every privileged action (jobs, approvals, settings, tokens, AI runs, certificate
 - One `admin` scope: no roles, no multi-tenancy. Every operator can approve every proposal.
 - Recipes run as the agent's user (root on most hosts) without a sandbox. Recipe lint is not a sandbox.
 - The agent runs as root. A non-root mode is not built.
-- Hardened Linux (SELinux enforcing, AppArmor, `noexec` temporary directories) is not tested: see [14 Troubleshooting](14-troubleshooting.md).
+- Hardened Linux: package updates were tested on Rocky Linux 9 with SELinux enforcing (a unit setting broke them before 0.8.55). AppArmor and `noexec` temporary directories are not tested. See [14 Troubleshooting](14-troubleshooting.md).
 - The LLM key is a file, not in a secret manager.
 - The compose file uses an unencrypted database link and is for labs only.
 - Redaction of AI transcripts and job output is best effort.
