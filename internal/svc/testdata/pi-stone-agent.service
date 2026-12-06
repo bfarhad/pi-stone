@@ -10,7 +10,6 @@ Restart=on-failure
 RestartSec=5
 StateDirectory=pi-stone-agent
 StateDirectoryMode=0700
-NoNewPrivileges=true
 PrivateTmp=true
 
 [Install]

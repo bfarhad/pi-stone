@@ -28,6 +28,7 @@ No built-in recipe reboots a host.
 ## CVE data
 - **apt hosts (Debian, Ubuntu):** the agent runs `apt list --upgradable` at start, every 10 minutes and after each job. It only reads lists, so they are as new as the last `apt update` (the scan does that).
 - **rpm hosts (RHEL family):** `dnf -q -C check-update` (cache only). There is no security pocket on rpm hosts, so Security stays 0.
+- **rpm hosts with SELinux enforcing:** the recipes that run `dnf upgrade` stop before `dnf` when the agent was installed before 0.8.55 and still has `NoNewPrivileges` (see [14 Troubleshooting](14-troubleshooting.md)). They tell you the command that fixes the unit. This protects the host from a half-finished update.
 - **FreeBSD:** `pkg version` and `pkg audit` (VuXML) on installed packages and the base system. Run `freebsd.os.cve-scan` first (`pkg audit -F`).
 - **OSV (opt-in):** with `cve.osv: true` the server asks [OSV.dev](https://osv.dev) which advisories affect each installed package version (Ubuntu, Debian, AlmaLinux, Rocky). It sends package names, versions and the OS release, nothing else. Off by default. Patching then lists CVEs with a fix, with severity and known-exploited flags.
 - **Release support:** Patching says when an OS release no longer gets free security updates. The dates are a table in `internal/server/ossupport.go`; a new release needs a line there.

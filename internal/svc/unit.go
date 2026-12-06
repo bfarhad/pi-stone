@@ -23,8 +23,10 @@ type Spec struct {
 func (s Spec) args() []string { return []string{s.Exe, runArg[s.Prog], "--config", s.Config} }
 
 // SystemdUnit returns the text of a systemd unit.
-// pi-stone gets the full sandbox. pi-stone-agent gets NoNewPrivileges and a private /tmp only: its recipes
-// change the host (packages, services, files), so ProtectSystem=strict would break them.
+// pi-stone gets the full sandbox. pi-stone-agent gets a private /tmp only: its recipes change the host
+// (packages, services, files), so ProtectSystem=strict would break them. The system-wide agent also gets no
+// NoNewPrivileges: with SELinux enforcing it blocks the domain transition of rpm scriptlets, so every
+// dnf update on Rocky, RHEL or Fedora fails with "failed to exec scriptlet interpreter /bin/sh".
 func SystemdUnit(s Spec) string {
 	var b strings.Builder
 	w := func(f string, a ...any) { fmt.Fprintf(&b, f+"\n", a...) }
@@ -44,7 +46,9 @@ func SystemdUnit(s Spec) string {
 	w("RestartSec=5")
 	w("StateDirectory=%s", s.Prog)
 	w("StateDirectoryMode=0700")
-	w("NoNewPrivileges=true")
+	if s.Prog != "pi-stone-agent" || s.User {
+		w("NoNewPrivileges=true")
+	}
 	// Namespace sandboxing needs privileges that user units usually lack, so user mode skips it.
 	if !s.User {
 		w("PrivateTmp=true")

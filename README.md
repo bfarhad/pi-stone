@@ -119,7 +119,7 @@ ctl job create --recipe hello --host <host-id> --phase apply  # a signed job
 | [08 LLM providers](docs/08-llm-providers.md) | OpenRouter, custom endpoints, Ollama. |
 | [09 pi agents](docs/09-pi-agents.md) | The agent, pi.dev, the terminal, AI runs, approvals, MCP. |
 | [10 Settings](docs/10-settings.md) | Dashboard, YAML and environment settings. |
-| [11 Routing and certificates](docs/11-routing-certificates.md) | Edge proxy, Cloudflare tunnel, CA rotation. |
+| [11 Routing and certificates](docs/11-routing-certificates.md) | Edge proxy, Cloudflare tunnel, server behind NAT (Tailscale), CA rotation. |
 | [12 CLI reference](docs/12-cli-reference.md) | `pi-stonectl`. |
 | [13 API and MCP](docs/13-api-mcp.md) | REST API and MCP tools. |
 | [14 Troubleshooting](docs/14-troubleshooting.md) | Common problems and hardening notes. |

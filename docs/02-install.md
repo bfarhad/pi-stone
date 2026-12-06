@@ -26,7 +26,7 @@ All modes use the same commands. Config is YAML with `PISTONE_*` overrides, and 
 | Container | `make docker`, then run the image `pi-stone/pi-stone:<version>`: distroless, non-root (65532), read-only root, data volume `/var/lib/pi-stone`. |
 | Compose | `deploy/compose.yaml`: the server and PostgreSQL. |
 
-The server's systemd unit is sandboxed (`DynamicUser`, `ProtectSystem=strict`). The agent's is not, because its recipes change the host; it has `NoNewPrivileges` and a private `/tmp`.
+The server's systemd unit is sandboxed (`DynamicUser`, `ProtectSystem=strict`). The system-wide agent's is not, because its recipes change the host; it has a private `/tmp` and, since 0.8.55, no `NoNewPrivileges`: with SELinux enforcing it stops `rpm` scriptlets, so package updates fail ([14 Troubleshooting](14-troubleshooting.md)). The per-user agent unit keeps it.
 
 The unit keeps state in the systemd state directory (`/var/lib/pi-stone`), so set `data_dir` to that path.
 

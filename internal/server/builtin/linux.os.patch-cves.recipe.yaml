@@ -55,6 +55,12 @@ spec:
           # shellcheck disable=SC2086
           DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install --only-upgrade $pick
         elif command -v dnf >/dev/null 2>&1; then
+          # SELinux enforcing plus NoNewPrivileges (agent units before 0.8.55) makes every rpm scriptlet fail and leaves packages half updated
+          if [ "$(getenforce 2>/dev/null)" = Enforcing ] && grep -q '^NoNewPrivs:[[:space:]]*1' /proc/self/status; then
+            echo "refused: the agent runs with NoNewPrivileges and SELinux is enforcing, so rpm scriptlets fail and dnf would leave packages half updated"
+            echo "fix on this host: mkdir -p /etc/systemd/system/pi-stone-agent.service.d; printf '[Service]\nNoNewPrivileges=no\n' > /etc/systemd/system/pi-stone-agent.service.d/selinux.conf; systemctl daemon-reload; systemctl restart pi-stone-agent"
+            exit 1
+          fi
           # shellcheck disable=SC2086
           if [ "$PARAMETER_DRY_RUN" = True ]; then dnf -q check-update $pick || [ $? -eq 100 ]; exit 0; fi
           # shellcheck disable=SC2086

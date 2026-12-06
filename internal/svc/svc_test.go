@@ -80,8 +80,11 @@ func TestUnitProperties(t *testing.T) {
 			t.Errorf("pi-stone unit lacks %q", w)
 		}
 	}
-	if p := SystemdUnit(Spec{Prog: "pi-stone-agent", Exe: "/x/pi-stone-agent", Config: "/c.yaml"}); strings.Contains(p, "ProtectSystem") || !strings.Contains(p, "NoNewPrivileges=true") {
-		t.Errorf("pi-stone-agent unit hardening wrong:\n%s", p)
+	if p := SystemdUnit(Spec{Prog: "pi-stone-agent", Exe: "/x/pi-stone-agent", Config: "/c.yaml"}); strings.Contains(p, "ProtectSystem") || strings.Contains(p, "NoNewPrivileges") || !strings.Contains(p, "PrivateTmp=true") {
+		t.Errorf("pi-stone-agent unit hardening wrong (no NoNewPrivileges: it breaks rpm scriptlets under SELinux):\n%s", p)
+	}
+	if p := SystemdUnit(Spec{Prog: "pi-stone-agent", Exe: "/x/pi-stone-agent", Config: "/c.yaml", User: true}); !strings.Contains(p, "NoNewPrivileges=true") {
+		t.Errorf("per-user agent unit lost NoNewPrivileges:\n%s", p)
 	}
 	if !strings.Contains(SystemdUnit(Spec{Prog: "pi-stone-agent", Exe: "/x y/pi-stone-agent", Config: "/c.yaml"}), `ExecStart="/x y/pi-stone-agent" run`) {
 		t.Error("systemd unit does not quote a path with a space")
