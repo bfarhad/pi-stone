@@ -40,7 +40,7 @@ Rules:
 | Scope | Tools |
 |---|---|
 | `mcp:read` | `hosts_list`, `hosts_get`, `recipes_list`, `recipes_get`, `jobs_list`, `jobs_get`, `jobs_plan`, `schedules_list`, `fleet_metrics`, `patching_get`, `pi_sessions_list`, `ai_runs_list`, `ai_runs_get`, `ai_runs_events`, `usage_list`, `audit_verify` |
-| `mcp:propose` | `recipes_put` (stores a **draft**; a person verifies it) |
+| `mcp:propose` | `recipes_put` (stores a **draft**; a person verifies it). A draft cannot run for an MCP client in any phase, except on `sandbox=true` hosts. |
 | `mcp:run` | `jobs_create`, `jobs_cancel`, `ai_runs_create`, `ai_runs_approve`, `ai_runs_reject`, `ai_runs_approve_all`, `ai_runs_cancel`, `install_links_create`, `pi_session_fetch`, `pi_transcript_get` |
 | `mcp:admin` (opt-in, not in the default token) | `settings_get`, `settings_update`, `server_restart`, `certificates_get`, `server_cert_reissue` |
 

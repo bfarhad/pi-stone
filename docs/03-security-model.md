@@ -4,15 +4,15 @@ Pi-Stone manages hosts without SSH. This page says what protects a host, what an
 
 ## How a host is reached: no SSH
 - **Agents dial out.** The agent opens a long-poll connection to the server's agent port (default 8443). It never listens for the control plane, so no inbound port, no SSH daemon and no SSH key is needed for management.
-- **Mutual TLS.** The server runs its own CA. An agent has a client certificate from that CA, and the server has a certificate for its own name. Both sides check each other. The agent trusts only this CA for the agent connection, not the system CAs.
+- **Mutual TLS.** The server runs its own CA. An agent has a client certificate from that CA, and the server has a certificate for its own name. Both sides check each other. The agent trusts only this CA for the agent connection, not the system CAs. The agent port also answers the two calls a new host needs before it has a certificate (`/agent/v1/enroll` with a one-time token, and the `/install/` downloads); every other call without a valid client certificate gets `401`.
 - **Enrollment.** A host enrolls once with a one-time token (inside an install link). The enroll command pins the server key (`--pinnedpubkey` for the download, `--ca-pin sha256:...` for the CA), so only your server can answer. The token works once and expires.
 - **No inbound path to a host.** The only listener on a host is a loopback relay, and only when you turn the pi gateway on ([09 pi agents](09-pi-agents.md)).
 
 ## What runs on a host: signed jobs and recipes
 - **Signed.** The server signs every job (and AI run order) with a key that stays on the server. The agent checks signature, host id, expiry and replay before it runs anything. A job it cannot verify is dropped.
-- **Verified recipes only.** A change (`apply`) runs only for a recipe in status `verified` or `approved`. A person promotes a recipe to `verified` after reading it. Unverified drafts can apply only on hosts labelled `sandbox=true`.
+- **Verified recipes only.** A change (`apply`) runs only for a recipe in status `verified` or `approved`. A person promotes a recipe to `verified` after reading it. Unverified drafts can apply only on hosts labelled `sandbox=true`. A person at the dashboard or CLI may run the `check` phase of a draft on any host to try it. An MCP client and pi may not: for them every phase needs a verified or approved recipe, or a `sandbox=true` host.
 - **Risk and acknowledgement.** Each recipe declares `risk`: `read`, `write`, `restart` or `reboot`. A real run above `read` needs an explicit acknowledgement (`ack_risk`, a dialog in the dashboard, `--yes` in the CLI) because there is no sandbox. The acknowledgement is audited.
-- **Check and dry run change nothing.** The `check` phase runs only inspection cells. A dry run sets `DRY_RUN=True` and recipes must not change the host.
+- **Check and dry run should change nothing.** The `check` phase is meant for inspection cells, and a dry run sets `DRY_RUN=True`. Nothing enforces it: a cell is code and runs as the agent's user, so read every cell, check cells too, before you verify a recipe.
 - **Lint.** The server lints recipes: a write recipe needs a rollback entry, and a recipe that contains a secret (a private key, a cloud key, a token) is refused. Lint is a guardrail, not a sandbox: a recipe cell is code, so read it before you verify it.
 - **The agent's own policy wins.** `pi-stone-agent.yaml` can restrict what the host accepts, and the server cannot override it:
 

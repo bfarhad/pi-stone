@@ -195,10 +195,13 @@ func (g *llmGateway) prepare(raw []byte) (out []byte, model string, stream bool,
 }
 
 // llmModels is GET /agent/v1/llm/models: the models a host relay offers to interactive pi.
-func (s *Server) llmModels(w http.ResponseWriter, _ *http.Request, _ store.Host) error {
+func (s *Server) llmModels(w http.ResponseWriter, _ *http.Request, h store.Host) error {
 	g := s.llm.Load()
 	if g == nil {
 		return notFound("endpoint")
+	}
+	if h.Pending {
+		return errf(http.StatusForbidden, "forbidden", "host is waiting for approval")
 	}
 	ms := make([]string, 0, len(g.models))
 	for m := range g.models {
@@ -214,6 +217,9 @@ func (s *Server) llmChat(w http.ResponseWriter, r *http.Request, h store.Host) e
 	g := s.llm.Load()
 	if g == nil {
 		return notFound("endpoint")
+	}
+	if h.Pending { // an unapproved host must not spend the provider key
+		return errf(http.StatusForbidden, "forbidden", "host is waiting for approval")
 	}
 	run := r.Header.Get(llmRunHeader)
 	if run != "" && !runIDRe.MatchString(run) {

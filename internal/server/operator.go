@@ -947,6 +947,7 @@ func (s *Server) createJobsHandler(w http.ResponseWriter, r *http.Request, a act
 	if a.MCP {
 		req.AckVia = "mcp" // the audit names the MCP client, whatever it sent
 	}
+	req.verifiedOnly = a.MCP
 	jobs, err := s.createJobs(r.Context(), a.String(), req)
 	if err != nil {
 		return err
@@ -955,11 +956,12 @@ func (s *Server) createJobsHandler(w http.ResponseWriter, r *http.Request, a act
 	return nil
 }
 
-func (s *Server) planJobsHandler(w http.ResponseWriter, r *http.Request, _ actor) error {
+func (s *Server) planJobsHandler(w http.ResponseWriter, r *http.Request, a actor) error {
 	var req createJobRequest
 	if e := decodeJSON(w, r, defaultBodyLimit, true, &req); e != nil {
 		return e
 	}
+	req.verifiedOnly = a.MCP
 	plan, err := s.planJobs(r.Context(), req)
 	if err != nil {
 		return err

@@ -708,6 +708,46 @@ func TestOutputWithheldAfterRestartWhenSecretsLost(t *testing.T) {
 	}
 }
 
+// A draft is code a person has not read. A person may try its check cells on any host, but an MCP client (recipes_put
+// plus jobs_create) and pi may not: that would run their own code with no person in the loop.
+func TestDraftCheckOnlyByAPerson(t *testing.T) {
+	e := newEnv(t, withEnv("PISTONE_MCP_ENABLED", "true"))
+	normal := e.enrollAgent("normal", nil)
+	sandbox := e.enrollAgent("sandbox", map[string]string{"sandbox": "true"})
+	draft, _ := mustPut(e, recipeYAML("draft-r", "read", ""))
+	e.mustStatus(e.createJob(map[string]any{"recipe": draft, "hosts": []string{normal.HostID}}), 201)
+
+	mcp := e.mcpToken()
+	for _, tool := range []string{"jobs_create", "jobs_plan"} {
+		for _, extra := range []map[string]any{{}, {"phase": "check"}, {"phase": "apply", "dry_run": true}} {
+			args := map[string]any{"recipe": draft, "hosts": []string{normal.HostID}}
+			for k, v := range extra {
+				args[k] = v
+			}
+			txt, isErr := e.callTool(mcp, tool, args)
+			if tool == "jobs_create" && (!isErr || !strings.Contains(txt, "recipe not verified")) {
+				t.Fatalf("%s %v on a draft: %v %s", tool, extra, isErr, txt)
+			}
+			if tool == "jobs_plan" && (isErr || !strings.Contains(txt, "recipe not verified")) {
+				t.Fatalf("%s %v on a draft: %v %s", tool, extra, isErr, txt)
+			}
+		}
+	}
+	if txt, isErr := e.callTool(mcp, "jobs_create", map[string]any{"recipe": draft, "hosts": []string{sandbox.HostID}}); isErr {
+		t.Fatalf("sandbox host: %s", txt)
+	}
+}
+
+// ai-proposal: pi cannot reach a draft recipe, even a read one that would otherwise run at once
+func TestProposalRefusesDraft(t *testing.T) {
+	e, a, run := aiRunning(t)
+	draft, _ := mustPut(e, recipeYAML("draft-p", "read", ""))
+	r := e.propose(a, run, map[string]any{"recipe": draft, "phase": "check", "reason": "try it"})
+	if r.Status != 409 || !strings.Contains(string(r.Body), "recipe not verified") {
+		t.Fatalf("draft proposal: %d %s", r.Status, r.Body)
+	}
+}
+
 // audit finding 16: a check or dry run with no check cells executes the apply cells, so the apply gate applies
 func TestDryRunWithoutCheckCellsUsesApplyGate(t *testing.T) {
 	e := newEnv(t)

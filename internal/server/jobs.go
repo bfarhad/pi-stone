@@ -172,6 +172,9 @@ type createJobRequest struct {
 	// shared are the scaffold run's parameters: a step takes those its recipe declares and the scaffold does not fix.
 	shared map[string]any
 	step   bool // a scaffold step: a scaffold here is refused (no nesting)
+	// verifiedOnly is set for an MCP client and for pi: a draft needs a person, even for its check cells. A person
+	// at the dashboard or CLI may still try a draft's check on any host.
+	verifiedOnly bool
 }
 
 // ackWarning is the text the dashboard and pi-stonectl show before a real run (run-safety spec).
@@ -293,6 +296,9 @@ func hostFit(comp *recipe.Compiled, rv store.RecipeVersion, req createJobRequest
 	}
 	if h.Pending {
 		return "host pending approval"
+	}
+	if req.verifiedOnly && rv.Status != store.RecipeVerified && rv.Status != store.RecipeApproved && h.Labels["sandbox"] != "true" {
+		return "recipe not verified"
 	}
 	if reason := gate(comp.Recipe, rv, req.Phase, h, now); reason != "" {
 		return reason

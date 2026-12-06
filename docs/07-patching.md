@@ -41,6 +41,8 @@ pi-stonectl schedule list | pause ID | resume ID | delete ID
 The server creates the jobs when a schedule is due, through the same path as a manual job, so all checks and the audit apply then. The recipe version is pinned, the acknowledgement for a real run is given when you create the schedule, at least 5 minutes between repeats, up to 100 schedules. A server that was down skips the runs it missed. A failure (host offline, recipe no longer verified) shows on the schedule.
 
 ## Safe rollout
+One job is made per host. Name several hosts by repeating the flag: `--host <id> --host <id>`; a comma list is not split.
+
 1. Run the scan and read Patching.
 2. Dry run `upgrade-software` on one host, then apply on it.
 3. Check the host, then roll out to a label (`--label role=web`).
