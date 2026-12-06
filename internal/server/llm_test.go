@@ -238,6 +238,28 @@ func TestLLMRevokedHost(t *testing.T) {
 	}
 }
 
+// llm-gateway: a host that waits for approval cannot spend the provider key, or list the models
+func TestLLMPendingHost(t *testing.T) {
+	up := newUpstream(t, jsonReply)
+	e := llmEnv(t, up)
+	tok := e.mustStatus(e.do("POST", "/v1/enroll-tokens", map[string]any{"approval": "manual"}), 201).JSON(t)["token"].(string)
+	pend := e.enrollAgentTok(tok, linuxFacts("pend"))
+	e.mustStatus(pend.chat("", map[string]any{"model": "good/model", "messages": msgs()}), 403)
+	res, err := pend.client.Get(e.ag.URL + "/agent/v1/llm/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("models for a pending host: %d", res.StatusCode)
+	}
+	if up.Calls() != 0 {
+		t.Fatal("upstream was called")
+	}
+	e.mustStatus(e.do("POST", "/v1/hosts/"+pend.HostID+"/approve", nil), 200)
+	e.mustStatus(pend.chat("", map[string]any{"model": "good/model", "messages": msgs()}), 200)
+}
+
 // llm-gateway: failed upstream calls are recorded with 0 tokens and the status
 func TestLLMUpstreamError(t *testing.T) {
 	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request) {

@@ -77,7 +77,7 @@ Right after approval the server runs `linux.os.get-facts` on the host once: rele
 ctl recipe apply -f deploy/examples/hello.recipe.yaml     # stored as a draft
 ctl recipe promote hello --version 1 --to candidate
 ctl recipe promote hello --version 1 --to verified         # a person verifies it
-ctl job create --recipe hello --host <host-id> --phase apply
+ctl job create --recipe hello --host <host-id> --phase apply   # several hosts: repeat the flag, --host A --host B
 ctl job list
 ctl job get <job-id>
 ```

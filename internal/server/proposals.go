@@ -93,7 +93,7 @@ func findProposal(x *store.AIRun, id string) *store.AIProposal {
 }
 
 func (s *Server) jobRequest(hostID string, p store.AIProposal) createJobRequest {
-	return createJobRequest{Recipe: p.Recipe, Version: p.Version, Hosts: []string{hostID}, Phase: p.Phase, DryRun: p.DryRun, Params: p.Params}
+	return createJobRequest{Recipe: p.Recipe, Version: p.Version, Hosts: []string{hostID}, Phase: p.Phase, DryRun: p.DryRun, Params: p.Params, verifiedOnly: true}
 }
 
 // proposeRun is POST /agent/v1/runs/{id}/proposals.
@@ -126,7 +126,7 @@ func (s *Server) proposeRun(w http.ResponseWriter, r *http.Request, h store.Host
 	if raw, _ := json.Marshal(b.Params); len(raw) > aiParamsMax {
 		return invalid("params are too large")
 	}
-	req := createJobRequest{Recipe: b.Recipe, Version: b.Version, Hosts: []string{h.ID}, Phase: b.Phase, DryRun: b.DryRun, Params: b.Params}
+	req := createJobRequest{Recipe: b.Recipe, Version: b.Version, Hosts: []string{h.ID}, Phase: b.Phase, DryRun: b.DryRun, Params: b.Params, verifiedOnly: true}
 	prep, err := s.prepareJob(ctx, &req)
 	if err != nil {
 		return err

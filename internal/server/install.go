@@ -243,6 +243,10 @@ func (s *Server) agentBinary(w http.ResponseWriter, r *http.Request, h store.Hos
 	if !installBin.MatchString(name) {
 		return notFound("agent build for this OS and architecture")
 	}
+	sum, ok := s.distBuilds()[name] // cached by size and time: a fleet upgrade must not hash the binary for every host
+	if !ok {
+		return notFound("agent build " + name + " on the server")
+	}
 	f, err := stdos.Open(filepath.Join(s.distDir(), name))
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -251,17 +255,10 @@ func (s *Server) agentBinary(w http.ResponseWriter, r *http.Request, h store.Hos
 		return err
 	}
 	defer f.Close()
-	hs := sha256.New() // streamed twice instead of held in memory: a fleet upgrade asks for it many times at once
-	if _, err := io.Copy(hs, f); err != nil {
-		return err
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Pistone-Version", ver)
-	w.Header().Set("X-Pistone-Sha256", hex.EncodeToString(hs.Sum(nil)))
+	w.Header().Set("X-Pistone-Sha256", sum)
 	s.log.Info("agent build sent", "host", h.ID, "have", truncStr(q.Get("have"), 32), "version", ver)
 	_, err = io.Copy(w, f)
 	return err
